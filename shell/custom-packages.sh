@@ -37,11 +37,11 @@ CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-rtl9617c-qos-v2"
 
 # 首页小挂件（来自 rtl9617c_toys 软件源）
 # 首页 SoC 实时温度
-#CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-rtl9617c-status-temp"
+CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-rtl9617c-status-temp"
 # 客户端流量统计
-#CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-rtl9617c-client-stats"
+CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-rtl9617c-client-stats"
 # PON 桥接
-#CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-rtl9617c-pon-bridge"
+CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-rtl9617c-pon-bridge"
 
 # 天邑 TYFZA1 系列 FTTR 全光组网机型才需要（其他机型不要开）
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES openwrt-fttr luci-app-fttr"
@@ -78,7 +78,7 @@ CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-rtl9617c-qos-v2"
 # BMX7 网状网络路由
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-bmx7"
 # NTP 时间同步（chrony）
-#CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-chrony"
+CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-chrony"
 # ClamAV 病毒扫描
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-clamav"
 # Cloudflare Tunnel 内网穿透
@@ -230,11 +230,11 @@ CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-rtl9617c-qos-v2"
 # IPTV 组播转单播（udpxy）
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-udpxy"
 # uhttpd Web 服务器设置
-#CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-uhttpd"
+CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-uhttpd"
 # Unbound DNS 递归解析
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-unbound"
 # UPnP 端口映射
-#CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-upnp"
+CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-upnp"
 # 无线漫游协调（uSteer）
 #CUSTOM_PACKAGES="$CUSTOM_PACKAGES luci-app-usteer"
 # USB 摄像头推流（uStreamer）

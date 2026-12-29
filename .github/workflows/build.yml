@@ -106,12 +106,14 @@ jobs:
           EOF
           make defconfig
 
-          # 2) openclash 需要 dnsmasq-full，替换掉默认的 dnsmasq
+          # 2) 读取 shell/custom-packages.sh 中启用的插件清单
+          . ./shell/custom-packages.sh
+          echo "===== shell/custom-packages.sh 启用清单 ====="
+          echo "${CUSTOM_PACKAGES:-（空）}"
+
+          # 3) 基础配置：dnsmasq-full 替换默认 dnsmasq，LuCI + 简体中文
           sed -i 's/^CONFIG_PACKAGE_dnsmasq=y$/# CONFIG_PACKAGE_dnsmasq is not set/' .config
           sed -i 's/^CONFIG_PACKAGE_dnsmasq-dhcpv6=y$/# CONFIG_PACKAGE_dnsmasq-dhcpv6 is not set/' .config
-          # 清掉首次 defconfig 写入的 not set，否则后面追加 =y 会被它覆盖
-          sed -i '/^# CONFIG_PACKAGE_kmod-inet-diag is not set$/d' .config
-          sed -i '/^# CONFIG_PACKAGE_kmod-nft-tproxy is not set$/d' .config
           cat >> .config <<'EOF'
           CONFIG_DEVEL=y
           CONFIG_CCACHE=y
@@ -120,25 +122,59 @@ jobs:
           CONFIG_PACKAGE_luci-compat=y
           CONFIG_PACKAGE_luci-lua-runtime=y
           CONFIG_PACKAGE_dnsmasq-full=y
-          CONFIG_PACKAGE_luci-app-openclash=y
-          CONFIG_PACKAGE_kmod-inet-diag=y
-          CONFIG_PACKAGE_kmod-nft-tproxy=y
           EOF
+
+          # 4) 写入自定义插件：包名启用；"-包名" 表示明确排除
+          : > selected-plugins.txt
+          for tok in $(echo "${CUSTOM_PACKAGES:-}" | tr ',' ' '); do
+            case "$tok" in
+              -*)
+                pkg="${tok#-}"
+                sed -i "/^CONFIG_PACKAGE_${pkg}=/d; /^# CONFIG_PACKAGE_${pkg} is not set$/d" .config
+                echo "# CONFIG_PACKAGE_${pkg} is not set" >> .config
+                echo "  排除: $pkg"
+                ;;
+              *)
+                pkg="$tok"
+                sed -i "/^# CONFIG_PACKAGE_${pkg} is not set$/d" .config
+                echo "CONFIG_PACKAGE_${pkg}=y" >> .config
+                echo "$pkg" >> selected-plugins.txt
+                echo "  启用: $pkg"
+                ;;
+            esac
+          done
+
+          # 5) 选中 OpenClash 时自动补它需要的 TPROXY/诊断内核模块
+          if grep -qx 'luci-app-openclash' selected-plugins.txt; then
+            for dep in kmod-inet-diag kmod-nft-tproxy; do
+              sed -i "/^# CONFIG_PACKAGE_${dep} is not set$/d" .config
+              echo "CONFIG_PACKAGE_${dep}=y" >> .config
+            done
+            echo "  (OpenClash 依赖) 自动启用: kmod-inet-diag kmod-nft-tproxy"
+          fi
           make defconfig
 
+          # 6) 校验：基础项 + 每个自定义插件都必须真正生效
           echo "===== 关键配置校验 ====="
           grep -E '^CONFIG_(TARGET_taurus|LUCI_LANG|PACKAGE_(luci|dnsmasq|luci-app-openclash|kmod-inet-diag|kmod-nft-tproxy))' .config || true
           for sym in \
             "CONFIG_TARGET_taurus_generic_DEVICE_${{ inputs.device }}=y" \
             "CONFIG_PACKAGE_luci=y" \
-            "CONFIG_PACKAGE_luci-app-openclash=y" \
             "CONFIG_PACKAGE_dnsmasq-full=y" \
-            "CONFIG_PACKAGE_kmod-inet-diag=y" \
-            "CONFIG_PACKAGE_kmod-nft-tproxy=y" \
             "CONFIG_LUCI_LANG_zh_Hans=y" \
             "CONFIG_PACKAGE_luci-i18n-base-zh-cn=y"; do
             grep -qx "$sym" .config || { echo "::error::配置未生效: $sym"; exit 1; }
           done
+          missing=""
+          while IFS= read -r pkg; do
+            [ -z "$pkg" ] && continue
+            grep -qx "CONFIG_PACKAGE_${pkg}=y" .config || missing="$missing $pkg"
+          done < selected-plugins.txt
+          if [ -n "$missing" ]; then
+            echo "::error::以下插件未生效（包名写错或当前软件源不存在）:$missing"
+            exit 1
+          fi
+          echo "自定义插件校验通过（$(wc -l < selected-plugins.txt) 个）：$(tr '\n' ' ' < selected-plugins.txt)"
 
       - name: 8. 预下载源码包
         run: |
@@ -171,6 +207,7 @@ jobs:
           cp bin/targets/taurus/generic/config.buildinfo out/ 2>/dev/null || true
           cp bin/targets/taurus/generic/*.manifest out/ 2>/dev/null || true
           cp bin/targets/taurus/generic/feeds.buildinfo out/ 2>/dev/null || true
+          cp selected-plugins.txt out/plugins.txt 2>/dev/null || true
           ls -lh out/
 
       - name: 11. 上传固件 (Artifacts)
@@ -200,7 +237,14 @@ jobs:
             echo ""
             echo "- 提交：\`${{ github.sha }}\`"
             echo "- 构建运行：${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
-            echo "- 固件内容：LuCI + 中文界面 + OpenClash（含 kmod-tun / kmod-inet-diag / kmod-nft-tproxy，dnsmasq-full）"
+            echo ""
+            echo "本次启用的自定义插件（来自 \`shell/custom-packages.sh\`）："
+            echo ""
+            echo '```'
+            cat out/plugins.txt 2>/dev/null || echo "（无）"
+            echo '```'
+            echo ""
+            echo "基础内容：LuCI 网页界面 + 简体中文 + dnsmasq-full"
             echo ""
             echo "刷写说明："
             echo "- 升级/刷机：\`*-squashfs-sysupgrade.itb\`"
@@ -212,7 +256,7 @@ jobs:
             echo '```'
           } > "$NOTES"
           FILES=(out/*.itb out/sha256sums)
-          for f in out/config.buildinfo out/*.manifest out/feeds.buildinfo; do
+          for f in out/config.buildinfo out/plugins.txt out/*.manifest out/feeds.buildinfo; do
             [ -f "$f" ] && FILES+=("$f")
           done
           gh release create "$TAG" \

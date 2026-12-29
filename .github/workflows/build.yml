@@ -138,7 +138,18 @@ jobs:
       - name: 9. 编译固件
         run: |
           set -o pipefail
-          make -j$(nproc) 2>&1 | tee build.log
+          # 强制使用 rustup 装的 Rust（带 aarch64-unknown-linux-musl 标准库），
+          # 否则 rtl9617c-pon-control 会误用 OpenWrt 自建的 host Rust（只有 x86_64 std）而编译失败
+          export RTL9617C_CARGO="$HOME/.cargo/bin/cargo"
+          if ! make -j$(nproc) 2>&1 | tee build.log; then
+            echo "===== 构建失败，重新编译失败包以获取详细报错 ====="
+            pkg="$(grep -oE 'package/[^ ]+ failed to build' build.log | head -1 | sed 's/ failed to build//')"
+            if [ -n "$pkg" ]; then
+              echo "失败包: $pkg"
+              make "$pkg/compile" V=s 2>&1 | tee -a build.log || true
+            fi
+            exit 1
+          fi
 
       - name: 10. 收集固件
         if: success()

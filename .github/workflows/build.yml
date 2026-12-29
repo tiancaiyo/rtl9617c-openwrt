@@ -21,7 +21,7 @@ on:
           - tianyi_tyfca1_2p5g
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: openwrt-build-${{ inputs.device }}
@@ -182,7 +182,47 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: 12. 收集失败日志（排错用）
+      - name: 12. 发布到 Releases
+        if: success()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ inputs.device }}" = "youhua_pt1500_h10_2p5g" ]; then
+            DEVICE_NAME="PT1500-H10 2.5G"
+          else
+            DEVICE_NAME="${{ inputs.device }}"
+          fi
+          TAG="fw-${{ inputs.device }}-${{ github.run_number }}"
+          TITLE="${DEVICE_NAME} 固件 #${{ github.run_number }} ($(date +%Y-%m-%d))"
+          NOTES="release-notes.md"
+          {
+            echo "机型：${DEVICE_NAME}（\`${{ inputs.device }}\`）"
+            echo ""
+            echo "- 提交：\`${{ github.sha }}\`"
+            echo "- 构建运行：${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+            echo "- 固件内容：LuCI + 中文界面 + OpenClash（含 kmod-tun / kmod-inet-diag / kmod-nft-tproxy，dnsmasq-full）"
+            echo ""
+            echo "刷写说明："
+            echo "- 升级/刷机：\`*-squashfs-sysupgrade.itb\`"
+            echo "- 救砖：\`*-initramfs-recovery.itb\`"
+            echo "- 刷写前建议先校验：\`sysupgrade -T <固件文件>\`"
+            echo ""
+            echo '```'
+            cat out/sha256sums
+            echo '```'
+          } > "$NOTES"
+          FILES=(out/*.itb out/sha256sums)
+          for f in out/config.buildinfo out/*.manifest out/feeds.buildinfo; do
+            [ -f "$f" ] && FILES+=("$f")
+          done
+          gh release create "$TAG" \
+            --repo "${{ github.repository }}" \
+            --title "$TITLE" \
+            --notes-file "$NOTES" \
+            --target "${{ github.sha }}" \
+            "${FILES[@]}"
+
+      - name: 13. 收集失败日志（排错用）
         if: failure()
         run: |
           mkdir -p fail-logs
@@ -199,7 +239,7 @@ jobs:
             if [ -f "$f" ]; then echo "--- $f ---"; tail -n 80 "$f"; fi
           done
 
-      - name: 13. 上传排错日志 (Artifacts)
+      - name: 14. 上传排错日志 (Artifacts)
         if: failure()
         uses: actions/upload-artifact@v7
         with:
@@ -208,7 +248,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-      - name: 14. 保存缓存（dl 源码包 + ccache，失败也保存）
+      - name: 15. 保存缓存（dl 源码包 + ccache，失败也保存）
         if: always() && steps.cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:

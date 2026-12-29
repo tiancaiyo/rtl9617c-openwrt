@@ -75,7 +75,8 @@ jobs:
           "$HOME/.cargo/bin/rustc" --version
 
       - name: 4. 恢复缓存（dl 源码包 + ccache）
-        uses: actions/cache@v6
+        id: cache-restore
+        uses: actions/cache/restore@v6
         with:
           path: |
             dl
@@ -108,25 +109,34 @@ jobs:
           # 2) openclash 需要 dnsmasq-full，替换掉默认的 dnsmasq
           sed -i 's/^CONFIG_PACKAGE_dnsmasq=y$/# CONFIG_PACKAGE_dnsmasq is not set/' .config
           sed -i 's/^CONFIG_PACKAGE_dnsmasq-dhcpv6=y$/# CONFIG_PACKAGE_dnsmasq-dhcpv6 is not set/' .config
+          # 清掉首次 defconfig 写入的 not set，否则后面追加 =y 会被它覆盖
+          sed -i '/^# CONFIG_PACKAGE_kmod-inet-diag is not set$/d' .config
+          sed -i '/^# CONFIG_PACKAGE_kmod-nft-tproxy is not set$/d' .config
           cat >> .config <<'EOF'
           CONFIG_DEVEL=y
           CONFIG_CCACHE=y
+          CONFIG_LUCI_LANG_zh_Hans=y
           CONFIG_PACKAGE_luci=y
           CONFIG_PACKAGE_luci-compat=y
           CONFIG_PACKAGE_luci-lua-runtime=y
-          CONFIG_PACKAGE_luci-i18n-base-zh-cn=y
           CONFIG_PACKAGE_dnsmasq-full=y
           CONFIG_PACKAGE_luci-app-openclash=y
+          CONFIG_PACKAGE_kmod-inet-diag=y
+          CONFIG_PACKAGE_kmod-nft-tproxy=y
           EOF
           make defconfig
 
           echo "===== 关键配置校验 ====="
-          grep -E '^CONFIG_(TARGET_taurus|PACKAGE_(luci|dnsmasq|luci-app-openclash))' .config || true
+          grep -E '^CONFIG_(TARGET_taurus|LUCI_LANG|PACKAGE_(luci|dnsmasq|luci-app-openclash|kmod-inet-diag|kmod-nft-tproxy))' .config || true
           for sym in \
             "CONFIG_TARGET_taurus_generic_DEVICE_${{ inputs.device }}=y" \
             "CONFIG_PACKAGE_luci=y" \
             "CONFIG_PACKAGE_luci-app-openclash=y" \
-            "CONFIG_PACKAGE_dnsmasq-full=y"; do
+            "CONFIG_PACKAGE_dnsmasq-full=y" \
+            "CONFIG_PACKAGE_kmod-inet-diag=y" \
+            "CONFIG_PACKAGE_kmod-nft-tproxy=y" \
+            "CONFIG_LUCI_LANG_zh_Hans=y" \
+            "CONFIG_PACKAGE_luci-i18n-base-zh-cn=y"; do
             grep -qx "$sym" .config || { echo "::error::配置未生效: $sym"; exit 1; }
           done
 
@@ -159,6 +169,8 @@ jobs:
           cp bin/targets/taurus/generic/*.itb out/ 2>/dev/null || true
           cp bin/targets/taurus/generic/sha256sums out/ 2>/dev/null || true
           cp bin/targets/taurus/generic/config.buildinfo out/ 2>/dev/null || true
+          cp bin/targets/taurus/generic/*.manifest out/ 2>/dev/null || true
+          cp bin/targets/taurus/generic/feeds.buildinfo out/ 2>/dev/null || true
           ls -lh out/
 
       - name: 11. 上传固件 (Artifacts)
@@ -170,11 +182,37 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: 12. 上传构建日志（失败时排错用）
+      - name: 12. 收集失败日志（排错用）
+        if: failure()
+        run: |
+          mkdir -p fail-logs
+          cp build.log fail-logs/ 2>/dev/null || true
+          if [ -d logs ]; then
+            cp logs/error.txt fail-logs/ 2>/dev/null || true
+            if [ -d logs/package/feeds/rtl9617c ]; then
+              mkdir -p fail-logs/package/feeds
+              cp -r logs/package/feeds/rtl9617c fail-logs/package/feeds/ || true
+            fi
+          fi
+          echo "===== 失败包日志尾部 ====="
+          for f in fail-logs/package/feeds/rtl9617c/rtl9617c-pon-control/compile.txt fail-logs/error.txt; do
+            if [ -f "$f" ]; then echo "--- $f ---"; tail -n 80 "$f"; fi
+          done
+
+      - name: 13. 上传排错日志 (Artifacts)
         if: failure()
         uses: actions/upload-artifact@v7
         with:
           name: build-log-${{ github.run_number }}
-          path: build.log
+          path: fail-logs/
           if-no-files-found: ignore
           retention-days: 7
+
+      - name: 14. 保存缓存（dl 源码包 + ccache，失败也保存）
+        if: always() && steps.cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            dl
+            .ccache
+          key: ${{ steps.cache-restore.outputs.cache-primary-key }}
